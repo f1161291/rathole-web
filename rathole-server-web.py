@@ -332,6 +332,46 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"ok": False, "error": "新密码不能与当前密码相同"})
             atomic_write(PASS_FILE, new + "\n", 0o600)
             return self._json(200, {"ok": True, "message": "管理密码已修改，下次登录请使用新密码"})
+        if path == "/api/services/merge":
+            # 供客户端面板推送服务列表：按服务名合并或全量替换，复用同一套校验与写盘逻辑
+            incoming = body.get("services") if isinstance(body, dict) else None
+            if not isinstance(incoming, list):
+                return self._json(400, {"ok": False, "error": "services 必须是数组"})
+            prune = bool(body.get("prune", True))
+            restart = bool(body.get("restart", True))
+            cur = load_state()
+            items = []
+            for svc in incoming:
+                if not isinstance(svc, dict):
+                    continue
+                items.append({
+                    "name": str(svc.get("name", "")).strip(),
+                    "bind": str(svc.get("bind", "")).strip(),
+                    "token": str(svc.get("token", "")).strip(),
+                })
+            if prune:
+                merged = items
+            else:
+                names = set(s["name"] for s in items)
+                merged = [s for s in cur.get("services", []) if isinstance(s, dict) and s.get("name") not in names] + items
+            candidate = dict(cur)
+            candidate["services"] = merged
+            if body.get("transport") is not None:
+                candidate["transport"] = str(body["transport"]).strip() or "tcp"
+            if body.get("default_token") is not None:
+                candidate["token"] = str(body["default_token"]).strip()
+            clean, errors = validate_state(candidate)
+            if errors:
+                return self._json(400, {"ok": False, "errors": errors})
+            atomic_write(STATE_FILE, json.dumps(clean, ensure_ascii=False, indent=2) + "\n")
+            atomic_write(SERVER_CONF, build_toml(clean))
+            out = {"ok": True, "message": "服务端配置已同步（%d 个服务）" % len(clean["services"]), "count": len(clean["services"])}
+            if restart:
+                rc, text = restart_server(clean)
+                out["restarted"] = rc == 0
+                if rc != 0:
+                    out["warning"] = "服务端重启失败：" + text[:200]
+            return self._json(200, out)
         if path == "/api/config":
             if not isinstance(body, dict):
                 return self._json(400, {"ok": False, "error": "请求格式错误"})
