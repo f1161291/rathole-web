@@ -112,6 +112,16 @@
     <div class="toolbar"><button class="btn" id="logsBtn">刷新日志</button></div>
   </div>
 
+  <div class="card">
+    <h2>修改管理密码</h2>
+    <div class="grid" style="grid-template-columns:1fr 1fr 1fr">
+      <div><label>当前密码</label><input type="password" id="curPwd" placeholder="当前管理密码"></div>
+      <div><label>新密码（至少 6 位）</label><input type="password" id="newPwd" placeholder="新管理密码"></div>
+      <div><label>确认新密码</label><input type="password" id="newPwd2" placeholder="再输入一次"></div>
+    </div>
+    <div class="toolbar"><button class="btn" id="pwdBtn">修改密码</button></div>
+  </div>
+
   <div class="foot">服务端在公网，务必在防火墙/安全组只放行必要的端口；本面板端口默认 7600，建议只内网访问或套反向代理 + HTTPS，不要直接暴露到公网。配置保存在服务端，浏览器不存储任何数据。</div>
 </div>
 
@@ -237,6 +247,15 @@
   $('refresh').addEventListener('click', function(){ loadState().catch(function(e){ showMsg('err', e.message); }); });
   $('logsBtn').addEventListener('click', function(){
     api('/api/logs').then(function(j){ $('logs').textContent = j.logs; }).catch(function(e){ showMsg('err', e.message); });
+  });
+  $('pwdBtn').addEventListener('click', function(){
+    var cur = $('curPwd').value, n1 = $('newPwd').value, n2 = $('newPwd2').value;
+    if(n1 !== n2){ showMsg('err', '两次输入的新密码不一致'); return; }
+    api('/api/password', {method:'POST', body:JSON.stringify({current:cur, new:n1})})
+      .then(function(j){
+        showMsg('ok', j.message || '密码已修改');
+        $('curPwd').value=''; $('newPwd').value=''; $('newPwd2').value='';
+      }).catch(function(e){ showMsg('err', e.message); });
   });
 
   api('/api/session').then(function(j){
