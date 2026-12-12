@@ -47,7 +47,18 @@ bash install_rathole_web.sh
 
 完成后浏览器访问 `http://服务器IP:7600`，输入密码登录。在页面里填 VPS 地址、控制端口、Token，增删服务，点「保存并重启」即可生效。
 
-GitHub 下载慢可以使用镜像前缀：
+### GitHub 下载加速
+
+两个安装脚本内置了加速地址故障转移：**先直连 GitHub，失败后自动依次尝试**以下加速地址，全部内置无需额外配置：
+
+```
+https://js.xiray.de5.net
+https://js.xiray.cc.cd
+https://js.crash.cc.cd
+https://js.fizz.de5.net
+```
+
+如需指定自定义镜像，可用环境变量覆盖（此时优先使用它，失败后仍会回退到内置地址）：
 
 ```bash
 RATHOLE_PROXY=https://ghproxy.net/ bash install_rathole_web.sh
@@ -75,7 +86,7 @@ cat /etc/rathole-web/password          # 查看管理密码
 bash install_rathole_client.sh
 ```
 
-脚本交互式询问 VPS 地址、控制端口、Token，然后逐个添加服务（服务名 + 本地地址），最后打印 VPS 端 `server.toml` 需要补充的配置片段。支持 `RATHOLE_PROXY` 镜像前缀和 `uninstall` 参数。
+脚本交互式询问 VPS 地址、控制端口、Token，然后逐个添加服务（服务名 + 本地地址），最后打印 VPS 端 `server.toml` 需要补充的配置片段。同样内置 GitHub 下载加速故障转移，支持 `RATHOLE_PROXY` 自定义镜像和 `uninstall` 参数。
 
 ## Docker 方式部署
 
