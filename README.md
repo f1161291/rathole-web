@@ -1,13 +1,29 @@
 # rathole-web
 
-rathole 客户端的 Web 管理面板与配套部署工具集。
+rathole 服务端 + 客户端的 Web 管理面板与配套部署工具集。
 
-[rathole](https://github.com/rathole-org/rathole) 是一个用 Rust 写的高性能内网穿透工具，对标 frp。但官方只提供命令行与配置文件，没有可视化管理界面。本项目对标 [frpc-web](https://github.com/atanzhen/frpc-web) 的使用体验，从头实现了一套 rathole 客户端管理工具，不依赖第三方 Python 库，也不依赖 Docker。
+[rathole](https://github.com/rathole-org/rathole) 是一个用 Rust 写的高性能内网穿透工具，对标 frp。但官方只提供命令行与配置文件，没有可视化管理界面。本项目对标 [frpc-web](https://github.com/atanzhen/frpc-web) / frp.atusu.cn 的使用体验，从头实现了 rathole **服务端与客户端**两套管理工具，不依赖第三方 Python 库，也不依赖 Docker。
+
+- **服务端面板**跑在公网 VPS，管理 `server.toml` 的对外端口与 Token
+- **客户端面板**跑在内网设备，管理 `client.toml` 的本地转发服务
 
 > **重要差异**：frp 客户端配置里写 `remote_port`，rathole 客户端**没有远端端口字段**——对外端口由 VPS 上 `server.toml` 的 `bind_addr` 决定，客户端只写服务名和本地地址，服务名两端必须一致。
 
+## 端口与配置对照（一眼看懂）
+
+| 概念 | 在哪配 | 例子 | 谁访问 |
+| --- | --- | --- | --- |
+| 客户端接入端口 | 服务端面板「客户端接入地址」 | `0.0.0.0:2333` | 客户端连 VPS |
+| 对外业务端口 | 服务端面板「对外监听地址」 | `0.0.0.0:8080` | 公网用户访问 |
+| 本地服务地址 | 客户端面板「本地地址」 | `127.0.0.1:5000` | 客户端连本机服务 |
+| 服务名 / Token | 两端都要一致 | `nas_web` / 随机串 | 用于匹配 |
+
+即：公网用户访问 `VPS_IP:8080` → VPS 的 rathole server 转发 → 客户端 → `127.0.0.1:5000`。
+
 ## 功能
 
+- **服务端 + 客户端双面板**：服务端管对外端口/Token，客户端管本地转发，两端服务名一致即可
+- **传输加密**：服务端面板可一键切换 tcp / noise / tls（两端需一致）
 - **密码登录**：随机生成管理密码，cookie session 鉴权，默认端口 7600
 - **服务管理**：浏览器里增删改转发服务（服务名 / 本地地址 / Token）
 - **一键生效**：保存配置后可直接重启客户端，无需登录服务器敲命令
@@ -21,13 +37,36 @@ rathole 客户端的 Web 管理面板与配套部署工具集。
 | --- | --- |
 | `rathole-web.py` | Web 面板后端（标准库 HTTP 服务 + 登录/配置/重启/日志接口） |
 | `rathole-web.html` | Web 面板前端（单文件，深色主题） |
-| `install_rathole_web.sh` | **一键安装 Web 面板**：下载 rathole、注册两个 systemd 服务、生成随机密码 |
+| `rathole-server-web.py` | **服务端** Web 面板后端：登录/配置/重启/日志，生成 server.toml |
+| `rathole-server-web.html` | **服务端** Web 面板前端（单文件，深色主题） |
+| `install_rathole_server.sh` | **一键安装服务端面板**（跑在公网 VPS），对标 `frps_web.sh` |
+| `install_rathole_web.sh` | **一键安装客户端 Web 面板**：下载 rathole、注册两个 systemd 服务、生成随机密码 |
 | `install_rathole_client.sh` | 一键安装纯命令行客户端（对标 frp 的 `install_frpc.sh`），交互式生成配置并注册 systemd |
 | `rathole-client-ui.html` | 纯前端配置生成器，生成 `client.toml` / `compose.yml` / VPS 端 `server.toml` 参考 / 部署命令，支持复制到剪贴板与下载 |
 | `rathole-sync-server.py` | 轻量 HTTP 同步服务，供上面的配置生成器推送/恢复配置（token 鉴权，白名单文件，CORS 预检） |
 | `rathole-sync-compose.yml` | 同步服务的 docker compose 文件 |
 
-## 快速开始：一键安装 Web 面板
+## 快速开始：一键安装服务端面板（公网 VPS）
+
+在**有公网 IP 的 VPS** 上以 root 执行一条命令（对标官网 `bash <(curl -sSL frp.atusu.cn/frps_web.sh)`）：
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_server.sh)
+```
+
+WGET 版：`bash <(wget -qO- https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_server.sh)`
+
+脚本自动：下载 rathole 二进制 → 生成占位 `/etc/rathole/server.toml` → 注册 `rathole-server` 和 `rathole-server-web` 两个 systemd 服务 → 生成随机密码（`/etc/rathole-server-web/password`，权限 600）→ 打印面板地址。
+
+登录 `http://VPS_IP:7600` 后：
+
+1. 「客户端接入设置」填接入地址（默认 `0.0.0.0:2333`）、默认 Token，传输加密建议选 `noise`
+2. 「转发服务」添加服务：服务名（与客户端一致）+ 对外监听地址（如 `0.0.0.0:8080`，即公网访问端口）
+3. 点「保存并重启」，在 VPS 安全组放行 2333 和对外业务端口
+
+之后的**客户端**在内网设备上安装（见下一节），填 VPS 地址、同样的 Token、同样的服务名。卸载：`bash install_rathole_server.sh uninstall`。
+
+## 快速开始：一键安装客户端 Web 面板（内网设备）
 
 环境要求：Ubuntu / Debian / CentOS 等主流 Linux 发行版，Python 3.4+，root 权限。
 
