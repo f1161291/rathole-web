@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# rathole Web 管理面板一键安装脚本（对标 frpc-web 的 install_frpc.sh）
+# 用法：把本脚本、rathole-web.py、rathole-web.html 放在同一目录，root 执行
+#   bash install_rathole_web.sh           安装
+#   bash install_rathole_web.sh uninstall 卸载
+set -euo pipefail
+
+VERSION="${RATHOLE_VERSION:-v0.5.0}"
+PREFIX="${RATHOLE_PROXY:-}"
+WEB_PORT="${RATHOLE_WEB_PORT:-7600}"
+INSTALL_DIR="/opt/rathole-web"
+DATA_DIR="/etc/rathole-web"
+CONF_DIR="/etc/rathole"
+CONF="$CONF_DIR/client.toml"
+CLIENT_UNIT="/etc/systemd/system/rathole-client.service"
+WEB_UNIT="/etc/systemd/system/rathole-web.service"
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [ "$(id -u)" -ne 0 ]; then echo "请用 root 运行"; exit 1; fi
+
+if [ "${1:-}" = "uninstall" ]; then
+  systemctl stop rathole-web rathole-client 2>/dev/null || true
+  systemctl disable rathole-web rathole-client 2>/dev/null || true
+  rm -f "$WEB_UNIT" "$CLIENT_UNIT"
+  rm -rf "$INSTALL_DIR" "$DATA_DIR"
+  rm -f "$CONF"
+  systemctl daemon-reload
+  echo "已卸载 rathole-web 与 rathole 客户端"
+  exit 0
+fi
+
+for f in rathole-web.py rathole-web.html; do
+  [ -f "$SRC_DIR/$f" ] || { echo "缺少文件 $SRC_DIR/$f，请与本脚本放在同一目录"; exit 1; }
+done
+
+# ---------- 1. 系统依赖 ----------
+echo "== 检查依赖 =="
+if ! command -v curl >/dev/null 2>&1; then apt update && apt install -y curl; fi
+if ! command -v unzip >/dev/null 2>&1; then apt update && apt install -y unzip; fi
+if ! command -v python3 >/dev/null 2>&1; then apt update && apt install -y python3; fi
+
+# ---------- 2. 下载 rathole 二进制 ----------
+case "$(uname -m)" in
+  x86_64)        ART="rathole-x86_64-unknown-linux-gnu.zip" ;;
+  aarch64|arm64) ART="rathole-aarch64-unknown-linux-musl.zip" ;;
+  armv7l|armv7*) ART="rathole-armv7-unknown-linux-musleabihf.zip" ;;
+  armv6l)        ART="rathole-arm-unknown-linux-musleabihf.zip" ;;
+  *) echo "不支持架构 $(uname -m)"; exit 1 ;;
+esac
+if [ ! -x /usr/local/bin/rathole ]; then
+  URL="https://github.com/rathole-org/rathole/releases/download/${VERSION}/${ART}"
+  echo "== 下载 rathole ${VERSION} =="
+  curl -fSL --retry 3 "${PREFIX}${URL}" -o /tmp/rathole.zip
+  rm -rf /tmp/rathole-pkg && mkdir -p /tmp/rathole-pkg
+  unzip -o /tmp/rathole.zip -d /tmp/rathole-pkg >/dev/null
+  install -m 755 /tmp/rathole-pkg/rathole /usr/local/bin/rathole
+fi
+
+# ---------- 3. 初始配置（先占位，装完在 Web 面板里改）----------
+echo "== 初始化配置 =="
+mkdir -p "$CONF_DIR" "$DATA_DIR"
+if [ ! -f "$CONF" ]; then
+  cat > "$CONF" <<'EOF'
+# 安装脚本生成的占位配置，请登录 Web 面板填写真实信息
+[client]
+remote_addr = "YOUR_VPS_IP:2333"
+default_token = "CHANGE_ME"
+
+[client.services.nas_web]
+local_addr = "127.0.0.1:5000"
+EOF
+  chmod 600 "$CONF"
+fi
+
+# ---------- 4. rathole 客户端 systemd 服务 ----------
+cat > "$CLIENT_UNIT" <<EOF
+[Unit]
+Description=rathole client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/rathole --client ${CONF}
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# ---------- 5. 部署 Web 面板 ----------
+echo "== 安装 Web 面板 =="
+mkdir -p "$INSTALL_DIR"
+install -m 644 "$SRC_DIR/rathole-web.py" "$INSTALL_DIR/rathole-web.py"
+install -m 644 "$SRC_DIR/rathole-web.html" "$INSTALL_DIR/rathole-web.html"
+
+if [ ! -f "$DATA_DIR/password" ]; then
+  WEB_PASS="$(python3 -c 'import secrets;print(secrets.token_urlsafe(12))')"
+  printf '%s\n' "$WEB_PASS" > "$DATA_DIR/password"
+else
+  WEB_PASS="$(cat "$DATA_DIR/password")"
+fi
+chmod 600 "$DATA_DIR/password" "$DATA_DIR" 2>/dev/null || true
+
+cat > "$WEB_UNIT" <<EOF
+[Unit]
+Description=rathole Web Manager
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=${INSTALL_DIR}
+ExecStart=/usr/bin/python3 ${INSTALL_DIR}/rathole-web.py
+Restart=always
+RestartSec=3
+Environment=RATHOLE_WEB_PORT=${WEB_PORT}
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now rathole-client
+systemctl enable --now rathole-web
+
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+[ -z "$IP" ] && IP="服务器IP"
+echo
+echo "==================== 安装完成 ===================="
+echo "面板地址: http://${IP}:${WEB_PORT}"
+echo "管理密码: ${WEB_PASS}"
+echo "密码文件: ${DATA_DIR}/password"
+echo "客户端配置: ${CONF}"
+echo "日志查看: journalctl -u rathole-client -f"
+echo "面板日志: journalctl -u rathole-web -f"
+echo
+echo "下一步：登录面板 -> 填 VPS 地址/Token -> 增删服务 -> 保存并重启"
+echo "注意：rathole 客户端没有 remote_port，远端端口在 VPS 的 server.toml 里配。"
+echo "安全提示：面板端口 ${WEB_PORT} 只应在内网开放，不要映射到公网。"
