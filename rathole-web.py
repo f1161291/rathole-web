@@ -12,6 +12,9 @@ import secrets
 import subprocess
 import sys
 import time
+import urllib.request
+import urllib.error
+from http.cookiejar import CookieJar
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -53,7 +56,9 @@ def default_state():
         "host": "",
         "port": "2333",
         "token": "",
-        "services": [{"name": "nas_web", "local": "127.0.0.1:5000", "token": ""}],
+        "sync_url": "",
+        "sync_pass": "",
+        "services": [{"name": "nas_web", "local": "127.0.0.1:5000", "remote": "0.0.0.0:8080", "token": ""}],
         "mode": "systemd",
     }
 
@@ -85,6 +90,8 @@ def validate_state(s):
         "host": str(s.get("host", "")).strip(),
         "port": str(s.get("port", "2333")).strip(),
         "token": str(s.get("token", "")).strip(),
+        "sync_url": str(s.get("sync_url", "")).strip(),
+        "sync_pass": str(s.get("sync_pass", "")),
         "services": [],
         "mode": "docker" if s.get("mode") == "docker" else "systemd",
     }
@@ -98,8 +105,9 @@ def validate_state(s):
             continue
         name = str(svc.get("name", "")).strip()
         local = str(svc.get("local", "")).strip()
+        remote = str(svc.get("remote", "")).strip()
         token = str(svc.get("token", "")).strip()
-        if not name and not local:
+        if not name and not local and not remote:
             continue
         if not NAME_RE.match(name):
             errors.append("第 %d 个服务名只能用字母、数字、下划线、短横线" % (i + 1))
@@ -111,10 +119,13 @@ def validate_state(s):
         if not ADDR_RE.match(local):
             errors.append("服务 %s 的本地地址格式应为 主机:端口" % name)
             continue
+        if remote and not ADDR_RE.match(remote):
+            errors.append("服务 %s 的对外地址格式应为 主机:端口" % name)
+            continue
         if not token and not out["token"]:
             errors.append("服务 %s 缺少 token" % name)
             continue
-        out["services"].append({"name": name, "local": local, "token": token})
+        out["services"].append({"name": name, "local": local, "remote": remote, "token": token})
     return out, errors
 
 
@@ -192,6 +203,39 @@ def restart_client(state):
     else:
         rc, out = run_cmd(compose_prefix() + ["-f", COMPOSE_FILE, "restart"])
     return rc, out
+
+
+def sync_to_server(url, password, services, default_token):
+    """登录服务端面板并推送服务列表，返回 (成功?, 提示信息)"""
+    try:
+        cj = CookieJar()
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+        # 1) 登录服务端面板
+        login_req = urllib.request.Request(
+            url + "/api/login",
+            data=json.dumps({"password": password}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with opener.open(login_req, timeout=10) as resp:
+            login = json.loads(resp.read().decode("utf-8"))
+        if not login.get("ok"):
+            return False, "服务端面板登录失败：请检查面板密码"
+        # 2) 推送服务列表（全量替换，服务端以客户端为准）
+        payload = {"services": services, "prune": True, "restart": True}
+        if default_token:
+            payload["default_token"] = default_token
+        merge_req = urllib.request.Request(
+            url + "/api/services/merge",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with opener.open(merge_req, timeout=15) as resp:
+            result = json.loads(resp.read().decode("utf-8"))
+        if result.get("ok"):
+            return True, result.get("message", "已同步到服务端")
+        return False, "服务端拒绝：" + str(result.get("error") or result.get("errors"))
+    except urllib.error.HTTPError as e:
+        return False, "服务端返回 HTTP %d：%s" % (e.code, "鉴权失败请检查面板密码" if e.code == 401 else str(e.reason))
+    except Exception as e:
+        return False, "连接服务端失败：%s" % e
 
 
 def get_logs(state, n=100):
@@ -327,6 +371,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(400, {"ok": False, "error": "新密码不能与当前密码相同"})
             atomic_write(PASS_FILE, new + "\n", 0o600)
             return self._json(200, {"ok": True, "message": "管理密码已修改，下次登录请使用新密码"})
+        if path == "/api/sync":
+            st = load_state()
+            url = st.get("sync_url", "").strip().rstrip("/")
+            pwd = st.get("sync_pass", "")
+            if not url:
+                return self._json(400, {"ok": False, "error": "请先填写「服务端面板地址」（如 http://VPS_IP:7600）"})
+            if not re.match(r"^https?://", url):
+                url = "http://" + url
+            services = []
+            for svc in st.get("services", []):
+                if not svc.get("name") or not svc.get("remote"):
+                    continue
+                services.append({
+                    "name": svc["name"],
+                    "bind": svc["remote"],
+                    "token": svc.get("token", "") or st.get("token", ""),
+                })
+            ok, msg = sync_to_server(url, pwd, services, st.get("token", ""))
+            return self._json(200 if ok else 502, {"ok": ok, "message": msg})
         if path == "/api/config":
             if not isinstance(body, dict):
                 return self._json(400, {"ok": False, "error": "请求格式错误"})
