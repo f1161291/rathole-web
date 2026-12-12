@@ -317,6 +317,21 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/logout":
             SESSIONS.pop(self._token(), None)
             return self._json(200, {"ok": True}, headers={"Set-Cookie": "rathole_session=; Max-Age=0; Path=/"})
+        if path == "/api/password":
+            if os.environ.get("RATHOLE_SERVER_WEB_PASSWORD", "").strip():
+                return self._json(400, {"ok": False, "error": "当前密码由环境变量 RATHOLE_SERVER_WEB_PASSWORD 设置，改文件不生效；请修改 systemd 服务里的环境变量后重启"})
+            if not isinstance(body, dict):
+                return self._json(400, {"ok": False, "error": "请求格式错误"})
+            cur = str(body.get("current", ""))
+            new = str(body.get("new", ""))
+            if cur != load_password():
+                return self._json(401, {"ok": False, "error": "当前密码错误"})
+            if len(new) < 6:
+                return self._json(400, {"ok": False, "error": "新密码至少 6 位"})
+            if new == cur:
+                return self._json(400, {"ok": False, "error": "新密码不能与当前密码相同"})
+            atomic_write(PASS_FILE, new + "\n", 0o600)
+            return self._json(200, {"ok": True, "message": "管理密码已修改，下次登录请使用新密码"})
         if path == "/api/config":
             if not isinstance(body, dict):
                 return self._json(400, {"ok": False, "error": "请求格式错误"})
