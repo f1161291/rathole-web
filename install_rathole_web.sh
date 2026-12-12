@@ -7,6 +7,13 @@ set -euo pipefail
 
 VERSION="${RATHOLE_VERSION:-v0.5.0}"
 PREFIX="${RATHOLE_PROXY:-}"
+# GitHub 下载加速地址（直连失败时自动依次尝试；可用 RATHOLE_PROXY 覆盖为自定义前缀）
+MIRRORS=(
+  "https://js.xiray.de5.net"
+  "https://js.xiray.cc.cd"
+  "https://js.crash.cc.cd"
+  "https://js.fizz.de5.net"
+)
 WEB_PORT="${RATHOLE_WEB_PORT:-7600}"
 INSTALL_DIR="/opt/rathole-web"
 DATA_DIR="/etc/rathole-web"
@@ -39,7 +46,23 @@ if ! command -v curl >/dev/null 2>&1; then apt update && apt install -y curl; fi
 if ! command -v unzip >/dev/null 2>&1; then apt update && apt install -y unzip; fi
 if ! command -v python3 >/dev/null 2>&1; then apt update && apt install -y python3; fi
 
-# ---------- 2. 下载 rathole 二进制 ----------
+# ---------- 2. 下载 rathole 二进制（直连 -> 加速地址故障转移）----------
+download_rathole() {
+  local url="$1" out="$2" m rc=1
+  if [ -n "$PREFIX" ]; then
+    echo "  使用自定义镜像: $PREFIX"
+    curl -fSL --connect-timeout 15 --retry 2 "${PREFIX}${url}" -o "$out" && return 0
+    echo "  自定义镜像失败，尝试内置加速地址"
+  fi
+  echo "  尝试直连 GitHub ..."
+  curl -fSL --connect-timeout 15 --retry 1 "$url" -o "$out" && return 0
+  for m in "${MIRRORS[@]}"; do
+    echo "  尝试加速地址: $m"
+    curl -fSL --connect-timeout 15 --retry 1 "${m}/${url}" -o "$out" && return 0
+  done
+  return 1
+}
+
 case "$(uname -m)" in
   x86_64)        ART="rathole-x86_64-unknown-linux-gnu.zip" ;;
   aarch64|arm64) ART="rathole-aarch64-unknown-linux-musl.zip" ;;
@@ -50,7 +73,9 @@ esac
 if [ ! -x /usr/local/bin/rathole ]; then
   URL="https://github.com/rathole-org/rathole/releases/download/${VERSION}/${ART}"
   echo "== 下载 rathole ${VERSION} =="
-  curl -fSL --retry 3 "${PREFIX}${URL}" -o /tmp/rathole.zip
+  if ! download_rathole "$URL" /tmp/rathole.zip; then
+    echo "所有下载方式均失败，请检查网络或设置 RATHOLE_PROXY"; exit 1
+  fi
   rm -rf /tmp/rathole-pkg && mkdir -p /tmp/rathole-pkg
   unzip -o /tmp/rathole.zip -d /tmp/rathole-pkg >/dev/null
   install -m 755 /tmp/rathole-pkg/rathole /usr/local/bin/rathole
