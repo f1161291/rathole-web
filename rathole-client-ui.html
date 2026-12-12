@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rathole 客户端配置生成器</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1d2129; --input:#11141a;
+    --border:#2a2f3a; --text:#e6e9ef; --muted:#929aa8;
+    --accent:#5b8cff; --accent2:#7c5cff; --danger:#ff6b6b; --ok:#4ec9a0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6}
+  .wrap{max-width:1120px;margin:0 auto;padding:28px 20px 60px}
+  header h1{margin:0 0 6px;font-size:24px;letter-spacing:.3px}
+  header p{margin:0 0 22px;color:var(--muted)}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 14px;display:flex;align-items:center;gap:8px}
+  .badge{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:12px;font-weight:700}
+  .grid{display:grid;grid-template-columns:2fr 1fr 2fr;gap:14px}
+  label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
+  input{width:100%;background:var(--input);border:1px solid var(--border);border-radius:7px;color:var(--text);padding:8px 10px;font:inherit;outline:none}
+  input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(91,140,255,.15)}
+  input.bad{border-color:var(--danger)}
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;min-width:760px}
+  th{text-align:left;color:var(--muted);font-size:12px;font-weight:500;padding:0 8px 8px}
+  td{padding:4px 8px 8px;vertical-align:top}
+  th:last-child,td:last-child{width:40px}
+  .btn{border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:var(--accent);color:#fff}
+  .btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent;color:#fff}
+  .btn.danger{padding:6px 9px;color:var(--danger)}
+  .btn.danger:hover{border-color:var(--danger);background:rgba(255,107,107,.1)}
+  .btn.sm{padding:5px 10px;font-size:12px}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .nasbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px dashed var(--border)}
+  .nasbar input{width:auto;flex:0 1 210px}
+  .inline-label{display:inline !important;margin:0 !important;white-space:nowrap}
+  .nas-status{color:var(--muted);font-size:12px;margin-left:auto}
+  .toolbar{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+  .saved{color:var(--muted);font-size:12px;margin-left:auto}
+  .saved b{color:var(--ok);font-weight:500}
+  .warn{background:rgba(255,107,107,.08);border:1px solid rgba(255,107,107,.35);color:#ffb3b3;border-radius:8px;padding:9px 12px;margin-bottom:12px;display:none}
+  .warn.show{display:block}
+  .warn ul{margin:4px 0 0;padding-left:20px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+  .tab{border:1px solid var(--border);background:transparent;color:var(--muted);border-radius:7px;padding:6px 12px;cursor:pointer;font:inherit}
+  .tab.active{background:var(--panel2);color:var(--text);border-color:var(--accent)}
+  pre{margin:0;background:var(--input);border:1px solid var(--border);border-radius:8px;padding:14px 16px;min-height:230px;max-height:440px;overflow:auto;font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:12.5px;line-height:1.65;color:#cdd6e6;white-space:pre}
+  .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .foot{color:var(--muted);font-size:12px;margin-top:18px}
+  code{background:var(--panel2);padding:1px 5px;border-radius:4px;color:#a9c7ff}
+  @media(max-width:720px){.grid{grid-template-columns:1fr}.saved{margin-left:0}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>rathole 客户端配置生成器</h1>
+    <p>加减端口只改表格，配置与部署命令自动生成。数据存在本机浏览器，也可通过 NAS 上的同步服务一键推送/恢复。</p>
+  </header>
+
+  <div class="card">
+    <h2><span class="badge">1</span>服务端连接</h2>
+    <div class="grid">
+      <div><label>VPS 地址（域名或公网 IP）</label><input id="host" placeholder="例如 1.2.3.4 或 rathole.example.com"></div>
+      <div><label>控制端口（两端一致）</label><input id="port" type="number" min="1" max="65535" value="2333"></div>
+      <div><label>默认 Token（留空则每个服务单独填）</label><input id="token" placeholder="随机强密码"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="badge">2</span>转发服务 <span style="color:var(--muted);font-weight:400;font-size:12px">服务名两端一致；远端端口 = VPS 上对外暴露的端口</span></h2>
+    <div class="warn" id="warn"></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:18%">服务名</th><th style="width:30%">本地地址（NAS 上）</th><th style="width:16%">远端端口</th><th style="width:28%">Token（可继承默认）</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="toolbar">
+      <button class="btn primary" id="add">+ 添加服务</button>
+      <span class="saved">状态：<b id="status">已自动保存</b></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2><span class="badge">3</span>生成结果</h2>
+    <div class="tabs" id="tabs">
+      <button class="tab active" data-k="client">client.toml</button>
+      <button class="tab" data-k="compose">docker-compose.yml</button>
+      <button class="tab" data-k="server">server.toml（VPS 参考）</button>
+      <button class="tab" data-k="deploy">部署命令</button>
+    </div>
+    <pre id="out"></pre>
+    <div class="actions">
+      <button class="btn primary" id="copy">复制当前内容</button>
+      <button class="btn" id="dl">下载当前文件</button>
+      <button class="btn" id="dlall">下载全部 4 个文件</button>
+    </div>
+    <div class="nasbar">
+      <label class="inline-label">NAS 地址</label>
+      <input id="syncUrl" placeholder="http://192.168.1.10:18080">
+      <label class="inline-label">Token</label>
+      <input id="syncToken" type="password" placeholder="与同步容器一致">
+      <button class="btn primary" id="sync">同步到 NAS</button>
+      <button class="btn" id="restore">从 NAS 恢复</button>
+      <span class="nas-status" id="nasStatus">未配置</span>
+    </div>
+  </div>
+
+  <div class="foot">
+    同步服务只写文件，不会重启容器：推送后在 NAS 执行 <code>docker compose -f config/docker-compose.yml restart</code> 生效。客户端用 <code>network_mode: host</code>，所以 <code>127.0.0.1</code> 就是 NAS 本机。NAS 地址与 Token 只保存在当前浏览器。
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var KEY = 'rathole-ui-state-v1';
+  var $ = function(id){ return document.getElementById(id); };
+  var tbody = $('rows'), out = $('out'), warn = $('warn');
+  var current = 'client';
+
+  function defaultState(){
+    return { host:'', port:'2333', token:'', rows:[{ name:'nas_web', local:'127.0.0.1:5000', remote:'5202', token:'' }] };
+  }
+  function load(){
+    try{
+      var s = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if(!s || !Array.isArray(s.rows)) return defaultState();
+      return s;
+    }catch(e){ return defaultState(); }
+  }
+  var state = load();
+
+  function save(){
+    try{
+      localStorage.setItem(KEY, JSON.stringify(state));
+      localStorage.setItem('rathole-ui-sync-v1', JSON.stringify({
+        url: $('syncUrl') ? $('syncUrl').value.trim() : '',
+        token: $('syncToken') ? $('syncToken').value.trim() : ''
+      }));
+      $('status').textContent = '已自动保存 ' + new Date().toLocaleTimeString('zh-CN',{hour12:false});
+    }catch(e){ $('status').textContent = '保存失败（浏览器限制）'; }
+  }
+
+  function makeRow(d){
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td><input class="f-name" placeholder="服务名"></td>' +
+      '<td><input class="f-local" placeholder="127.0.0.1:8080"></td>' +
+      '<td><input class="f-remote" type="number" min="1" max="65535" placeholder="远端端口"></td>' +
+      '<td><input class="f-token" placeholder="可留空"></td>' +
+      '<td><button class="btn danger del" title="删除此行">×</button></td>';
+    tr.querySelector('.f-name').value = d.name || '';
+    tr.querySelector('.f-local').value = d.local || '';
+    tr.querySelector('.f-remote').value = d.remote || '';
+    tr.querySelector('.f-token').value = d.token || '';
+    return tr;
+  }
+  function drawRows(){
+    tbody.innerHTML = '';
+    if(!state.rows.length) state.rows = [{name:'',local:'',remote:'',token:''}];
+    state.rows.forEach(function(r){ tbody.appendChild(makeRow(r)); });
+  }
+  function readInputs(){
+    state.host = $('host').value.trim();
+    state.port = $('port').value.trim();
+    state.token = $('token').value.trim();
+    state.rows = Array.prototype.map.call(tbody.querySelectorAll('tr'), function(tr){
+      return {
+        name: tr.querySelector('.f-name').value.trim(),
+        local: tr.querySelector('.f-local').value.trim(),
+        remote: tr.querySelector('.f-remote').value.trim(),
+        token: tr.querySelector('.f-token').value.trim()
+      };
+    });
+  }
+
+  var tq = function(s){ return JSON.stringify(String(s == null ? '' : s)); };
+  var portOk = function(p){ var n = Number(p); return /^\d+$/.test(String(p)) && n >= 1 && n <= 65535; };
+  var nameOk = function(n){ return /^[A-Za-z0-9_-]+$/.test(n); };
+
+  function build(){
+    readInputs();
+    var issues = [];
+    if(!state.host) issues.push('请填写 VPS 地址');
+    if(!portOk(state.port)) issues.push('控制端口必须是 1-65535 的数字');
+
+    var seen = {}, svcs = [];
+    state.rows.forEach(function(r, i){
+      if(!r.name && (!r.local || /:$/.test(r.local)) && !r.remote) return;
+      var key = nameOk(r.name) ? r.name : null;
+      if(!key){
+        issues.push('第 ' + (i+1) + ' 行服务名只能用字母、数字、下划线和短横线，已暂时改为 service_' + (i+1));
+        key = 'service_' + (i+1);
+      }
+      if(seen[key]) issues.push('服务名重复：' + key + '（两端按名字匹配，必须唯一）');
+      seen[key] = true;
+      var m = /^([^:\s]+):(\d+)$/.exec(r.local);
+      if(!m || !portOk(m[2])){
+        issues.push('第 ' + (i+1) + ' 行本地地址格式应为 主机:端口，例如 127.0.0.1:5000');
+        return;
+      }
+      if(!portOk(r.remote)){
+        issues.push('第 ' + (i+1) + ' 行远端端口无效');
+        return;
+      }
+      var tk = r.token || state.token;
+      if(!tk){
+        issues.push('服务 ' + key + ' 没有 token，请用默认 token 或单独填写（已填 CHANGE_ME 占位）');
+        tk = 'CHANGE_ME';
+      }
+      svcs.push({ key:key, local:r.local, remote:r.remote, token:tk, ownToken:!!r.token });
+    });
+
+    if(issues.length){
+      warn.innerHTML = '<b>请检查以下 ' + issues.length + ' 项：</b><ul><li>' + issues.join('</li><li>') + '</li></ul>';
+      warn.classList.add('show');
+    }else{
+      warn.classList.remove('show');
+    }
+
+    var host = state.host || 'YOUR_VPS_IP', ctrl = state.port || '2333';
+
+    var cl = ['# rathole client 配置 - 由配置生成器创建', '[client]', 'remote_addr = ' + tq(host + ':' + ctrl)];
+    if(state.token) cl.push('default_token = ' + tq(state.token));
+    cl.push('');
+    svcs.forEach(function(s){
+      cl.push('[client.services.' + s.key + ']');
+      if(!state.token || s.ownToken) cl.push('token = ' + tq(s.token));
+      cl.push('local_addr = ' + tq(s.local), '');
+    });
+    if(!svcs.length) cl.push('# 还没有有效的转发服务，请在上方表格添加');
+
+    var compose = [
+      '# 放在 NAS 的配置目录，与 client.toml 同级',
+      'services:',
+      '  rathole:',
+      '    image: rapiz1/rathole:latest',
+      '    container_name: rathole-client',
+      '    restart: unless-stopped',
+      '    network_mode: host   # 让 127.0.0.1 指向 NAS 本机服务',
+      '    command: ["--client", "/config/client.toml"]',
+      '    volumes:',
+      '      - ./client.toml:/config/client.toml:ro',
+      '    environment:',
+      '      RUST_LOG: info'
+    ].join('\n') + '\n';
+
+    var sv = ['# VPS 端对照配置（放到 VPS 的 server.toml）', '[server]', 'bind_addr = "0.0.0.0:' + ctrl + '"', ''];
+    svcs.forEach(function(s){
+      sv.push('[server.services.' + s.key + ']', 'token = ' + tq(s.token), 'bind_addr = ' + tq('0.0.0.0:' + s.remote), '');
+    });
+    if(!svcs.length) sv.push('# 还没有有效的转发服务');
+
+    var dep = [
+      '# ===== NAS 客户端 =====',
+      'mkdir -p /volume1/docker/rathole && cd /volume1/docker/rathole',
+      '# 将本页 client.toml 和 docker-compose.yml 保存到该目录',
+      'chmod 644 client.toml docker-compose.yml   # 容器以 UID 1000 运行',
+      'docker compose up -d',
+      'docker logs -f rathole-client',
+      '',
+      '# ===== VPS 服务端 =====',
+      '# 将本页 server.toml 保存为 /opt/rathole/server.toml，并配置 server 版 docker-compose.yml',
+      '# 安全组/防火墙放行：控制端口 ' + ctrl + (svcs.length ? '，以及远端端口 ' + svcs.map(function(s){return s.remote;}).join(', ') : ''),
+      'docker compose up -d',
+      '',
+      '# 加减端口后：改两端配置 -> docker compose restart'
+    ].join('\n') + '\n';
+
+    return { client:cl.join('\n').trimEnd()+'\n', compose:compose, server:sv.join('\n').trimEnd()+'\n', deploy:dep };
+  }
+
+  function render(){
+    var files = build();
+    out.textContent = files[current];
+    out.dataset.files = JSON.stringify(files);
+  }
+
+  function download(name, text){
+    try{
+      var blob = new Blob([text], {type:'text/plain;charset=utf-8'});
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a); a.click();
+      setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }catch(e){ alert('下载失败，请直接复制内容'); }
+  }
+
+  $('add').addEventListener('click', function(){
+    tbody.appendChild(makeRow({name:'',local:'127.0.0.1:',remote:'',token:''}));
+    save(); render();
+    var inputs = tbody.querySelectorAll('tr:last-child input');
+    if(inputs[0]) inputs[0].focus();
+  });
+  tbody.addEventListener('click', function(e){
+    if(e.target.classList.contains('del')){
+      e.target.closest('tr').remove();
+      if(!tbody.children.length) tbody.appendChild(makeRow({name:'',local:'',remote:'',token:''}));
+      save(); render();
+    }
+  });
+  document.addEventListener('input', function(e){
+    if(e.target.closest('.card')){ save(); render(); }
+  });
+  $('tabs').addEventListener('click', function(e){
+    var b = e.target.closest('.tab');
+    if(!b) return;
+    current = b.dataset.k;
+    Array.prototype.forEach.call(this.querySelectorAll('.tab'), function(t){ t.classList.toggle('active', t === b); });
+    render();
+  });
+  $('copy').addEventListener('click', function(){
+    var text = out.textContent;
+    if(navigator.clipboard && window.isSecureContext){
+      navigator.clipboard.writeText(text).then(function(){ flash('已复制'); }, function(){ fallbackCopy(text); });
+    }else fallbackCopy(text);
+  });
+  function fallbackCopy(text){
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); flash('已复制'); }catch(e){ alert('复制失败，请手动选择文本'); }
+    ta.remove();
+  }
+  function flash(msg){
+    var b = $('copy'), old = b.textContent;
+    b.textContent = msg; setTimeout(function(){ b.textContent = old; }, 1200);
+  }
+  $('dl').addEventListener('click', function(){
+    var names = { client:'client.toml', compose:'docker-compose.yml', server:'server.toml', deploy:'deploy.sh' };
+    download(names[current], out.textContent);
+  });
+  $('dlall').addEventListener('click', function(){
+    var files = JSON.parse(out.dataset.files || '{}');
+    var names = { client:'client.toml', compose:'docker-compose.yml', server:'server.toml', deploy:'deploy.sh' };
+    Object.keys(names).forEach(function(k, i){
+      setTimeout(function(){ download(names[k], files[k] || ''); }, i * 250);
+    });
+  });
+
+  function applyState(){
+    $('host').value = state.host || '';
+    $('port').value = state.port || '2333';
+    $('token').value = state.token || '';
+    drawRows();
+    render();
+  }
+
+  // ===== HTTP 推送：不依赖 SMB / 目录映射 =====
+  function setNasStatus(t){ $('nasStatus').textContent = t; }
+  function api(path, opts){
+    var base = $('syncUrl').value.trim().replace(/\/+$/, '');
+    if(!base) return Promise.reject(new Error('请先填 NAS 同步地址'));
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    opts.headers['X-Token'] = $('syncToken').value.trim();
+    return fetch(base + path, opts).then(function(r){
+      return r.text().then(function(t){
+        var j;
+        try{ j = JSON.parse(t); }catch(e){ throw new Error('服务返回不是 JSON（HTTP ' + r.status + '）'); }
+        if(!r.ok || !j.ok) throw new Error(j.error || ('HTTP ' + r.status));
+        return j;
+      });
+    }).catch(function(e){
+      if(e && e instanceof TypeError) throw new Error('连不上 NAS，检查地址/端口/防火墙');
+      throw e;
+    });
+  }
+
+  $('sync').addEventListener('click', function(){
+    var files = JSON.parse(out.dataset.files || '{}');
+    var payload = {
+      'client.toml': files.client || '',
+      'docker-compose.yml': files.compose || '',
+      'rathole-ui-state.json': JSON.stringify(state, null, 2) + '\n'
+    };
+    setNasStatus('正在写入 NAS...');
+    api('/sync', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    }).then(function(j){
+      setNasStatus('已写入 ' + (j.written || []).length + ' 个文件；在 NAS 执行 docker compose restart');
+    }).catch(function(e){ setNasStatus('同步失败：' + e.message); });
+  });
+  $('restore').addEventListener('click', function(){
+    setNasStatus('正在读取 NAS...');
+    api('/state', {method:'GET'}).then(function(j){
+      var s = j.state;
+      if(!s || !Array.isArray(s.rows)) throw new Error('备份格式不正确');
+      state = s; save(); applyState();
+      setNasStatus('已从 NAS 恢复配置');
+    }).catch(function(e){ setNasStatus('恢复失败：' + e.message); });
+  });
+  function initSyncBar(){
+    try{
+      var s = JSON.parse(localStorage.getItem('rathole-ui-sync-v1') || 'null');
+      if(s){ $('syncUrl').value = s.url || ''; $('syncToken').value = s.token || ''; }
+    }catch(e){}
+    setNasStatus($('syncUrl').value ? '就绪' : '请填 NAS 地址和 Token');
+  }
+
+  initSyncBar();
+  applyState();
+})();
+</script>
+</body>
+</html>
