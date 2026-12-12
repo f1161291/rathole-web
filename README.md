@@ -31,7 +31,29 @@ rathole 客户端的 Web 管理面板与配套部署工具集。
 
 环境要求：Ubuntu / Debian / CentOS 等主流 Linux 发行版，Python 3.4+，root 权限。
 
-把 `rathole-web.py`、`rathole-web.html`、`install_rathole_web.sh` 三个文件放到同一目录：
+**真正的一键命令**——和 frp.atusu.cn 官网同款形态，在服务器上执行一条即可，无需预先上传任何文件（面板文件自动从仓库下载）：
+
+**CURL 安装（推荐）**
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_web.sh)
+```
+
+**WGET 安装**
+
+```bash
+bash <(wget -qO- https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_web.sh)
+```
+
+用 `bash <(curl ...)` 而不是 `curl ... | bash` 是为了不占用 stdin——命令行客户端脚本有交互式输入，管道方式会导致读不到你的输入。
+
+如果 GitHub raw 拉取失败，把上面的 raw 地址前面加上加速前缀即可（如 `https://js.xiray.de5.net/https://raw.githubusercontent.com/...`）：
+
+```bash
+bash <(curl -fsSL https://js.xiray.de5.net/https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_web.sh)
+```
+
+**本地文件方式**——如果你已经把 `rathole-web.py`、`rathole-web.html`、`install_rathole_web.sh` 放到同一目录，也可以直接：
 
 ```bash
 bash install_rathole_web.sh
@@ -82,11 +104,13 @@ cat /etc/rathole-web/password          # 查看管理密码
 
 ## 只装命令行客户端（不要 Web 面板）
 
+一键命令（无需预先上传脚本）：
+
 ```bash
-bash install_rathole_client.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_client.sh)
 ```
 
-脚本交互式询问 VPS 地址、控制端口、Token，然后逐个添加服务（服务名 + 本地地址），最后打印 VPS 端 `server.toml` 需要补充的配置片段。同样内置 GitHub 下载加速故障转移，支持 `RATHOLE_PROXY` 自定义镜像和 `uninstall` 参数。
+本地已放脚本时：`bash install_rathole_client.sh`。脚本交互式询问 VPS 地址、控制端口、Token，然后逐个添加服务（服务名 + 本地地址），最后打印 VPS 端 `server.toml` 需要补充的配置片段。同样内置 GitHub 下载加速故障转移，支持 `RATHOLE_PROXY` 自定义镜像和 `uninstall` 参数。
 
 ## Docker 方式部署
 
