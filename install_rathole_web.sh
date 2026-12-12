@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # rathole Web 管理面板一键安装脚本（对标 frpc-web 的 install_frpc.sh）
-# 用法：把本脚本、rathole-web.py、rathole-web.html 放在同一目录，root 执行
-#   bash install_rathole_web.sh           安装
-#   bash install_rathole_web.sh uninstall 卸载
+# 一键安装（root 执行；面板文件会自动从仓库下载，无需预先传三个文件）：
+#   bash <(curl -fsSL https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_web.sh)
+#   bash <(wget -qO- https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_web.sh)
+# 本地已放齐三个文件时也可：
+#   bash install_rathole_web.sh            安装
+#   bash install_rathole_web.sh uninstall  卸载
 set -euo pipefail
 
 VERSION="${RATHOLE_VERSION:-v0.5.0}"
@@ -21,7 +24,9 @@ CONF_DIR="/etc/rathole"
 CONF="$CONF_DIR/client.toml"
 CLIENT_UNIT="/etc/systemd/system/rathole-client.service"
 WEB_UNIT="/etc/systemd/system/rathole-web.service"
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)" || SRC_DIR="$PWD"
+# 面板文件下载源（一键 curl|bash 时用；可用 RATHOLE_WEB_REPO 覆盖）
+REPO_RAW="${RATHOLE_WEB_REPO:-https://raw.githubusercontent.com/f1161291/rathole-web/main}"
 
 if [ "$(id -u)" -ne 0 ]; then echo "请用 root 运行"; exit 1; fi
 
@@ -36,9 +41,29 @@ if [ "${1:-}" = "uninstall" ]; then
   exit 0
 fi
 
+# ---------- 0. 面板文件：同目录优先，缺失则从仓库自动下载 ----------
+fetch_repo_file() {
+  local f="$1" out="$2" m url="${REPO_RAW}/$1"
+  curl -fSL --connect-timeout 15 --retry 1 "$url" -o "$out" && return 0
+  for m in "${MIRRORS[@]}"; do
+    echo "  尝试加速地址下载 $f: $m"
+    curl -fSL --connect-timeout 15 --retry 1 "${m}/${url}" -o "$out" && return 0
+  done
+  return 1
+}
+
+ASSET_DIR="$SRC_DIR"
+NEED_DL=0
 for f in rathole-web.py rathole-web.html; do
-  [ -f "$SRC_DIR/$f" ] || { echo "缺少文件 $SRC_DIR/$f，请与本脚本放在同一目录"; exit 1; }
+  [ -f "$ASSET_DIR/$f" ] || NEED_DL=1
 done
+if [ "$NEED_DL" -eq 1 ]; then
+  echo "== 同目录未找到面板文件，从仓库下载 =="
+  ASSET_DIR="$(mktemp -d)"
+  for f in rathole-web.py rathole-web.html; do
+    fetch_repo_file "$f" "$ASSET_DIR/$f" || { echo "下载 $f 失败，可设置 RATHOLE_WEB_REPO 指定镜像源"; exit 1; }
+  done
+fi
 
 # ---------- 1. 系统依赖 ----------
 echo "== 检查依赖 =="
@@ -118,8 +143,8 @@ EOF
 # ---------- 5. 部署 Web 面板 ----------
 echo "== 安装 Web 面板 =="
 mkdir -p "$INSTALL_DIR"
-install -m 644 "$SRC_DIR/rathole-web.py" "$INSTALL_DIR/rathole-web.py"
-install -m 644 "$SRC_DIR/rathole-web.html" "$INSTALL_DIR/rathole-web.html"
+install -m 644 "$ASSET_DIR/rathole-web.py" "$INSTALL_DIR/rathole-web.py"
+install -m 644 "$ASSET_DIR/rathole-web.html" "$INSTALL_DIR/rathole-web.html"
 
 if [ ! -f "$DATA_DIR/password" ]; then
   WEB_PASS="$(python3 -c 'import secrets;print(secrets.token_urlsafe(12))')"
