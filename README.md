@@ -1,0 +1,160 @@
+# rathole-web
+
+rathole 客户端的 Web 管理面板与配套部署工具集。
+
+[rathole](https://github.com/rathole-org/rathole) 是一个用 Rust 写的高性能内网穿透工具，对标 frp。但官方只提供命令行与配置文件，没有可视化管理界面。本项目对标 [frpc-web](https://github.com/atanzhen/frpc-web) 的使用体验，从头实现了一套 rathole 客户端管理工具，不依赖第三方 Python 库，也不依赖 Docker。
+
+> **重要差异**：frp 客户端配置里写 `remote_port`，rathole 客户端**没有远端端口字段**——对外端口由 VPS 上 `server.toml` 的 `bind_addr` 决定，客户端只写服务名和本地地址，服务名两端必须一致。
+
+## 功能
+
+- **密码登录**：随机生成管理密码，cookie session 鉴权，默认端口 7600
+- **服务管理**：浏览器里增删改转发服务（服务名 / 本地地址 / Token）
+- **一键生效**：保存配置后可直接重启客户端，无需登录服务器敲命令
+- **状态与日志**：查看 rathole-client 运行状态与最近 100 行日志
+- **双模式**：自动适配 systemd（裸机脚本安装）与 docker compose 两种部署方式
+- **零依赖后端**：仅用 Python 标准库，不需要 pip install
+
+## 文件清单
+
+| 文件 | 用途 |
+| --- | --- |
+| `rathole-web.py` | Web 面板后端（标准库 HTTP 服务 + 登录/配置/重启/日志接口） |
+| `rathole-web.html` | Web 面板前端（单文件，深色主题） |
+| `install_rathole_web.sh` | **一键安装 Web 面板**：下载 rathole、注册两个 systemd 服务、生成随机密码 |
+| `install_rathole_client.sh` | 一键安装纯命令行客户端（对标 frp 的 `install_frpc.sh`），交互式生成配置并注册 systemd |
+| `rathole-client-ui.html` | 纯前端配置生成器，生成 `client.toml` / `compose.yml` / VPS 端 `server.toml` 参考 / 部署命令，支持复制到剪贴板与下载 |
+| `rathole-sync-server.py` | 轻量 HTTP 同步服务，供上面的配置生成器推送/恢复配置（token 鉴权，白名单文件，CORS 预检） |
+| `rathole-sync-compose.yml` | 同步服务的 docker compose 文件 |
+
+## 快速开始：一键安装 Web 面板
+
+环境要求：Ubuntu / Debian / CentOS 等主流 Linux 发行版，Python 3.4+，root 权限。
+
+把 `rathole-web.py`、`rathole-web.html`、`install_rathole_web.sh` 三个文件放到同一目录：
+
+```bash
+bash install_rathole_web.sh
+```
+
+脚本会自动：
+
+1. 按 CPU 架构下载 rathole v0.5.0 官方二进制（支持 x86_64 / aarch64 / armv7 / armv6）
+2. 生成占位配置 `/etc/rathole/client.toml`
+3. 注册 `rathole-client.service` 与 `rathole-web.service` 两个 systemd 服务并设置开机自启
+4. 生成随机管理密码，写入 `/etc/rathole-web/password`（权限 600）
+5. 打印面板地址与密码
+
+完成后浏览器访问 `http://服务器IP:7600`，输入密码登录。在页面里填 VPS 地址、控制端口、Token，增删服务，点「保存并重启」即可生效。
+
+GitHub 下载慢可以使用镜像前缀：
+
+```bash
+RATHOLE_PROXY=https://ghproxy.net/ bash install_rathole_web.sh
+```
+
+卸载：
+
+```bash
+bash install_rathole_web.sh uninstall
+```
+
+### 常用运维命令
+
+```bash
+systemctl status rathole-client        # 客户端状态
+journalctl -u rathole-client -f        # 客户端日志
+systemctl restart rathole-client       # 改完配置后重启
+journalctl -u rathole-web -f           # 面板日志
+cat /etc/rathole-web/password          # 查看管理密码
+```
+
+## 只装命令行客户端（不要 Web 面板）
+
+```bash
+bash install_rathole_client.sh
+```
+
+脚本交互式询问 VPS 地址、控制端口、Token，然后逐个添加服务（服务名 + 本地地址），最后打印 VPS 端 `server.toml` 需要补充的配置片段。支持 `RATHOLE_PROXY` 镜像前缀和 `uninstall` 参数。
+
+## Docker 方式部署
+
+### 客户端
+
+```yaml
+services:
+  rathole:
+    image: rapiz1/rathole:latest
+    container_name: rathole-client
+    restart: unless-stopped
+    network_mode: host
+    command: ["--client", "/config/client.toml"]
+    volumes:
+      - ./client.toml:/config/client.toml:ro
+    environment:
+      RUST_LOG: info
+```
+
+`network_mode: host` 不可省略——否则容器里的 `127.0.0.1` 指向容器自身，连不到宿主机服务。
+
+### 服务端（VPS）
+
+```yaml
+services:
+  rathole:
+    image: rapiz1/rathole:latest
+    container_name: rathole-server
+    restart: unless-stopped
+    command: ["--server", "/config/server.toml"]
+    volumes:
+      - ./server.toml:/config/server.toml:ro
+    ports:
+      - "2333:2333"   # 控制通道
+      - "5202:5202"   # 对外业务端口，按实际修改
+    environment:
+      RUST_LOG: info
+```
+
+对应 `server.toml`：
+
+```toml
+[server]
+bind_addr = "0.0.0.0:2333"
+
+[server.services.nas_web]
+token = "与客户端一致"
+bind_addr = "0.0.0.0:5202"
+```
+
+## 纯前端配置生成器
+
+直接用浏览器打开 `rathole-client-ui.html`，无需安装任何东西。适合不想在机器上常驻服务、只想快速生成配置的场景。数据默认存在浏览器 localStorage。
+
+如需把配置同步到 NAS：在 NAS 上用 `rathole-sync-compose.yml` 启动 `rathole-sync-server.py`，然后在页面底部填 NAS 地址与同步 Token，点「同步到 NAS」；换设备时点「从 NAS 恢复」即可还原表格。
+
+## 安全提示
+
+1. **不要把 7600 或 18080 端口映射到公网**。面板与同步服务都只应在内网使用，或者放在反向代理后面加一层认证。
+2. 管理密码与 rathole 的 Token 使用不同的强随机字符串，不要复用。
+3. rathole 默认 tcp 传输是明文，生产环境建议在两端 `[transport]` 里启用 `noise` 或 `tls`。
+4. 配置文件权限：`client.toml` 设为 `600`，密码文件 `600`。
+5. 本项目从零实现，没有使用 frpc-web 的代码；frpc-web 是 GPL-3.0 且作者附加了禁止商用变卖条款，本项目不继承其许可证限制。
+
+## 工作原理
+
+Web 面板把浏览器提交的表单按 rathole 的配置格式写成 TOML：
+
+```toml
+[client]
+remote_addr = "1.2.3.4:2333"
+default_token = "xxx"
+
+[client.services.nas_web]
+local_addr = "127.0.0.1:5000"
+```
+
+保存时后端把状态写入 `/etc/rathole-web/state.json`，把 TOML 写入 `/etc/rathole/client.toml`，然后按需调用 `systemctl restart rathole-client`（或 `docker compose restart`）。日志与状态通过 `journalctl` / `docker compose ps` 读取。
+
+## 许可证
+
+MIT
