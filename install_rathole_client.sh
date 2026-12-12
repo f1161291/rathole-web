@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # rathole 客户端一键安装脚本（用法对标 frp 的 install_frpc.sh）
-# 安装：  bash install_rathole_client.sh
-# 卸载：  bash install_rathole_client.sh uninstall
+# 一键安装：bash <(curl -fsSL https://raw.githubusercontent.com/f1161291/rathole-web/main/install_rathole_client.sh)
+# 本地安装：bash install_rathole_client.sh
+# 卸载：    bash install_rathole_client.sh uninstall
 # 注意：rathole 客户端没有 remote_port，远端端口由 VPS 的 server.toml 决定。
 set -euo pipefail
 
