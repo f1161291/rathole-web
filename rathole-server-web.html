@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rathole Server 管理面板</title>
+<style>
+  :root{
+    --bg:#0f1115; --panel:#171a21; --panel2:#1d2129; --input:#11141a;
+    --border:#2a2f3a; --text:#e6e9ef; --muted:#929aa8;
+    --accent:#5b8cff; --accent2:#7c5cff; --danger:#ff6b6b; --ok:#4ec9a0; --warn:#f0b429;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.6}
+  .wrap{max-width:1080px;margin:0 auto;padding:26px 20px 60px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+  header h1{font-size:22px;margin:0}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--muted);display:inline-block}
+  .dot.on{background:var(--ok);box-shadow:0 0 8px rgba(78,201,160,.6)}
+  .dot.off{background:var(--danger)}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+  .card h2{font-size:15px;margin:0 0 14px}
+  .grid{display:grid;grid-template-columns:2fr 1.2fr 1fr;gap:14px}
+  label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
+  input,select{width:100%;background:var(--input);border:1px solid var(--border);border-radius:7px;color:var(--text);padding:8px 10px;font:inherit;outline:none}
+  input:focus,select:focus{border-color:var(--accent)}
+  .tablewrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;min-width:700px}
+  th{text-align:left;color:var(--muted);font-size:12px;font-weight:500;padding:0 8px 8px}
+  td{padding:4px 8px 8px;vertical-align:top}
+  .btn{border:1px solid var(--border);background:var(--panel2);color:var(--text);border-radius:7px;padding:7px 12px;font:inherit;cursor:pointer;transition:.15s}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border-color:transparent;color:#fff}
+  .btn.danger{color:var(--danger);padding:6px 9px}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px}
+  .msg{padding:9px 12px;border-radius:8px;margin-bottom:12px;display:none;font-size:13px}
+  .msg.show{display:block}
+  .msg.err{background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.4);color:#ffb3b3}
+  .msg.ok{background:rgba(78,201,160,.1);border:1px solid rgba(78,201,160,.4);color:#a7e6d0}
+  pre{background:var(--input);border:1px solid var(--border);border-radius:8px;padding:12px 14px;max-height:320px;overflow:auto;font:12px/1.6 "SFMono-Regular",Consolas,monospace;color:#cdd6e6;white-space:pre-wrap;word-break:break-all}
+  #login{position:fixed;inset:0;background:rgba(9,11,15,.92);display:flex;align-items:center;justify-content:center;z-index:10}
+  #login .box{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:30px;width:340px;max-width:90vw}
+  #login h2{margin:0 0 4px;font-size:20px}
+  #login p{color:var(--muted);margin:0 0 18px;font-size:13px}
+  .tag{font-size:12px;color:var(--muted);background:var(--panel2);border:1px solid var(--border);border-radius:5px;padding:2px 8px}
+  .foot{color:var(--muted);font-size:12px;margin-top:18px}
+  @media(max-width:720px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="login">
+  <div class="box">
+    <h2>rathole Server 管理面板</h2>
+    <p>请输入安装时设置的管理密码</p>
+    <div class="msg err" id="loginErr"></div>
+    <input type="password" id="pwd" placeholder="管理密码" autocomplete="current-password">
+    <div style="margin-top:12px"><button class="btn primary" id="loginBtn" style="width:100%">登录</button></div>
+  </div>
+</div>
+
+<div class="wrap" id="main" style="display:none">
+  <header>
+    <h1>rathole 服务端管理</h1>
+    <span class="dot" id="dot"></span>
+    <span id="statusText" style="color:var(--muted);font-size:13px">状态未知</span>
+    <span class="tag" id="modeTag">-</span>
+  </header>
+
+  <div class="msg err" id="err"></div>
+  <div class="msg ok" id="ok"></div>
+
+  <div class="card">
+    <h2>客户端接入设置</h2>
+    <div class="grid">
+      <div><label>客户端接入地址（客户端连这里）</label><input id="bind" placeholder="例如 0.0.0.0:2333"></div>
+      <div><label>默认 Token（可留空）</label><input id="token" placeholder="留空则每个服务单独填"></div>
+      <div><label>传输加密</label>
+        <select id="transport"><option value="tcp">tcp（明文）</option><option value="noise">noise（推荐）</option><option value="tls">tls</option></select>
+      </div>
+    </div>
+    <div class="grid" style="margin-top:14px;grid-template-columns:1fr 2fr">
+      <div><label>服务端运行模式</label>
+        <select id="mode"><option value="systemd">systemd（裸机脚本安装）</option><option value="docker">docker compose</option></select>
+      </div>
+      <div style="align-self:end;color:var(--muted);font-size:12px">
+        注意：服务在 server.toml 里定义，对外端口由这里的「对外地址」决定；服务名与客户端必须一致。启用 noise/tls 时两端 transport 都要配。
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>转发服务（对外端口）</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th style="width:30%">服务名（两端一致）</th><th style="width:45%">对外监听地址（公网端口）</th><th>Token（可继承默认）</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="toolbar">
+      <button class="btn" id="add">+ 添加服务</button>
+      <button class="btn primary" id="save">保存配置</button>
+      <button class="btn" id="saveRestart">保存并重启</button>
+      <button class="btn" id="restart">仅重启</button>
+      <button class="btn" id="refresh">刷新状态</button>
+      <button class="btn" id="logout" style="margin-left:auto">退出登录</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>运行日志 <span style="color:var(--muted);font-size:12px;font-weight:400">（最新 100 行）</span></h2>
+    <pre id="logs">点击"刷新日志"加载...</pre>
+    <div class="toolbar"><button class="btn" id="logsBtn">刷新日志</button></div>
+  </div>
+
+  <div class="foot">服务端在公网，务必在防火墙/安全组只放行必要的端口；本面板端口默认 7600，建议只内网访问或套反向代理 + HTTPS，不要直接暴露到公网。配置保存在服务端，浏览器不存储任何数据。</div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var rows = $('rows');
+
+  function showMsg(id, text){
+    var el = $(id);
+    if(!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('show', !!text);
+    if(text && id !== 'loginErr') setTimeout(function(){ el.classList.remove('show'); }, 5000);
+  }
+  function api(path, opts){
+    opts = opts || {};
+    opts.headers = opts.headers || {};
+    if(opts.body) opts.headers['Content-Type'] = 'application/json';
+    return fetch(path, opts).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(j){
+        if(!r.ok || j.ok === false){
+          var e = new Error(j.error || (j.errors ? j.errors.join('；') : ('HTTP ' + r.status)));
+          e.data = j; throw e;
+        }
+        return j;
+      });
+    });
+  }
+  function makeRow(d){
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td><input class="f-name" placeholder="服务名"></td>' +
+      '<td><input class="f-bind" placeholder="0.0.0.0:8080"></td>' +
+      '<td><input class="f-token" placeholder="可留空"></td>' +
+      '<td><button class="btn danger del" title="删除">×</button></td>';
+    tr.querySelector('.f-name').value = d.name || '';
+    tr.querySelector('.f-bind').value = d.bind || '';
+    tr.querySelector('.f-token').value = d.token || '';
+    return tr;
+  }
+  function drawRows(list){
+    rows.innerHTML = '';
+    if(!list || !list.length) list = [{name:'',bind:'',token:''}];
+    list.forEach(function(r){ rows.appendChild(makeRow(r)); });
+  }
+  function readState(){
+    return {
+      bind: $('bind').value.trim(),
+      token: $('token').value.trim(),
+      transport: $('transport').value,
+      mode: $('mode').value,
+      services: Array.prototype.map.call(rows.querySelectorAll('tr'), function(tr){
+        return {
+          name: tr.querySelector('.f-name').value.trim(),
+          bind: tr.querySelector('.f-bind').value.trim(),
+          token: tr.querySelector('.f-token').value.trim()
+        };
+      })
+    };
+  }
+  function applyState(s){
+    $('bind').value = s.bind || '0.0.0.0:2333';
+    $('token').value = s.token || '';
+    $('transport').value = s.transport || 'tcp';
+    $('mode').value = s.mode || 'systemd';
+    drawRows(s.services);
+  }
+  function setStatus(st){
+    var dot = $('dot');
+    dot.className = 'dot ' + (st && st.active ? 'on' : 'off');
+    $('statusText').textContent = st ? (st.active ? '服务端运行中' : '服务端未运行') : '状态未知';
+    $('modeTag').textContent = st ? ('模式：' + st.mode) : '-';
+  }
+  function loadState(){
+    return api('/api/state').then(function(j){
+      applyState(j.state);
+      setStatus(j.state.status);
+    });
+  }
+  function save(restart){
+    var s = readState();
+    api('/api/config', {method:'POST', body:JSON.stringify(s)}).then(function(j){
+      showMsg('ok', j.message || '配置已保存');
+      showMsg('err', '');
+      if(restart){
+        showMsg('ok', '配置已保存，正在重启...');
+        return api('/api/restart', {method:'POST', body:'{}'}).then(function(r){
+          showMsg('ok', '配置已保存，服务端已重启');
+          loadState();
+        });
+      }
+    }).catch(function(e){ showMsg('err', e.message); });
+  }
+
+  $('loginBtn').addEventListener('click', function(){
+    api('/api/login', {method:'POST', body:JSON.stringify({password:$('pwd').value})})
+      .then(function(){ $('login').style.display='none'; $('main').style.display='block'; loadState(); })
+      .catch(function(e){ showMsg('loginErr', e.message); });
+  });
+  $('pwd').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('loginBtn').click(); });
+  $('logout').addEventListener('click', function(){
+    api('/api/logout', {method:'POST', body:'{}'}).then(function(){ location.reload(); }).catch(function(e){ showMsg('err', e.message); });
+  });
+  $('add').addEventListener('click', function(){
+    rows.appendChild(makeRow({bind:'0.0.0.0:'}));
+    rows.querySelector('tr:last-child input').focus();
+  });
+  rows.addEventListener('click', function(e){
+    if(e.target.classList.contains('del')){
+      e.target.closest('tr').remove();
+      if(!rows.children.length) rows.appendChild(makeRow({}));
+    }
+  });
+  $('save').addEventListener('click', function(){ save(false); });
+  $('saveRestart').addEventListener('click', function(){ save(true); });
+  $('restart').addEventListener('click', function(){
+    showMsg('ok', '正在重启...');
+    api('/api/restart', {method:'POST', body:'{}'})
+      .then(function(j){ showMsg('ok', '服务端已重启'); loadState(); })
+      .catch(function(e){ showMsg('err', e.message); });
+  });
+  $('refresh').addEventListener('click', function(){ loadState().catch(function(e){ showMsg('err', e.message); }); });
+  $('logsBtn').addEventListener('click', function(){
+    api('/api/logs').then(function(j){ $('logs').textContent = j.logs; }).catch(function(e){ showMsg('err', e.message); });
+  });
+
+  api('/api/session').then(function(j){
+    if(j.ok){ $('login').style.display='none'; $('main').style.display='block'; loadState(); }
+  }).catch(function(){});
+})();
+</script>
+</body>
+</html>
